@@ -1,0 +1,6 @@
+{
+  "name": "DSASMS — Daily Stock & Airtime Sales Management System",
+  "description": "Database-driven daily stock reconciliation, airtime sales tracking, duty session management, and financial reporting system for Zimbabwe retail operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

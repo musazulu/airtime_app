@@ -1,0 +1,509 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated employee or administrator profile with branch assignment and status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "EMPLOYEE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "PENDING"] },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "defaultShiftId": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "status", "branchId", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker document designating administrator UIDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "EmployeeInvite": {
+      "title": "EmployeeInvite",
+      "description": "Admin-provisioned employee invitation keyed by normalized email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "EMPLOYEE"] },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "defaultShiftId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "fullName", "role", "branchId", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RoleDefinition": {
+      "title": "RoleDefinition",
+      "description": "Role metadata and permission matrix.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Retail branch or shop operating daily stock and airtime reconciliations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 160 },
+        "allowMultiEmployeePerShift": { "type": "boolean" },
+        "allowNegativeStockException": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "allowMultiEmployeePerShift", "allowNegativeStockException", "active", "createdAt", "updatedAt"]
+    },
+    "Shift": {
+      "title": "Shift",
+      "description": "Configured reconciliation shift period.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "startTime", "endTime", "active", "createdAt", "updatedAt"]
+    },
+    "DutySession": {
+      "title": "DutySession",
+      "description": "Unique employee duty session for a specific branch, business date, and shift.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionCode": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shiftName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "businessDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUBMITTED", "CLOSED"] },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sessionCode", "employeeUid", "employeeName", "branchId", "branchName", "shiftId", "shiftName", "businessDate", "status", "reportId", "startedAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Physical stock product configured by administrator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 64 },
+        "unit": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "StockBalance": {
+      "title": "StockBalance",
+      "description": "Latest approved closing balance per branch and product for automatic carry-forward.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "closingStock": { "type": "integer" },
+        "lastBusinessDate": { "type": "string", "maxLength": 10 },
+        "lastReportId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "productId", "productCode", "closingStock", "lastBusinessDate", "lastReportId", "updatedByUid", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable stock movement ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "targetBranchId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "movementType": { "type": "string", "enum": ["OPENING_BALANCE", "RECEIVED", "SOLD", "TRANSFER_OUT", "TRANSFER_IN", "RETURN", "ADJUSTMENT", "PHYSICAL_COUNT", "CARRY_FORWARD"] },
+        "quantity": { "type": "integer" },
+        "signedDelta": { "type": "integer" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "businessDate": { "type": "string", "maxLength": 10 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "productId", "productCode", "movementType", "quantity", "signedDelta", "businessDate", "employeeUid", "employeeName", "createdAt"]
+    },
+    "StockCount": {
+      "title": "StockCount",
+      "description": "Physical closing stock count record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessDate": { "type": "string", "maxLength": 10 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "countedQuantity": { "type": "integer" },
+        "isCounted": { "type": "boolean" },
+        "countedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "countedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "countedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "branchId", "businessDate", "shiftId", "productId", "productCode", "isCounted", "countedByUid", "countedByName", "countedAt"]
+    },
+    "StockReconciliation": {
+      "title": "StockReconciliation",
+      "description": "Normalized per-product daily stock reconciliation row.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessDate": { "type": "string", "maxLength": 10 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "openingStock": { "type": "integer" },
+        "stockReceived": { "type": "integer" },
+        "totalAvailable": { "type": "integer" },
+        "totalSales": { "type": "integer" },
+        "expectedClosing": { "type": "integer" },
+        "actualStock": { "type": "integer" },
+        "isCounted": { "type": "boolean" },
+        "variance": { "type": "integer" },
+        "varianceStatus": { "type": "string", "enum": ["BALANCED", "SHORTAGE", "EXCESS", "NOT_COUNTED"] },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "branchId", "businessDate", "shiftId", "productId", "productCode", "openingStock", "stockReceived", "totalAvailable", "totalSales", "expectedClosing", "isCounted", "varianceStatus", "updatedByUid", "updatedAt"]
+    },
+    "AirtimeDenomination": {
+      "title": "AirtimeDenomination",
+      "description": "Configured airtime denomination and administrator-controlled multiplication rate.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "faceValue": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "ZiG"] },
+        "currentRate": { "type": "number" },
+        "effectiveDate": { "type": "string", "maxLength": 10 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "label", "faceValue", "currency", "currentRate", "effectiveDate", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "AirtimeRateHistory": {
+      "title": "AirtimeRateHistory",
+      "description": "Immutable history of airtime rate changes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rate": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "ZiG"] },
+        "effectiveDate": { "type": "string", "maxLength": 10 },
+        "changedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "changedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "changedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "denominationId", "denominationLabel", "rate", "currency", "effectiveDate", "changedByUid", "changedByName", "reason", "changedAt"]
+    },
+    "AirtimeBalance": {
+      "title": "AirtimeBalance",
+      "description": "Latest approved closing airtime card stock per branch and denomination.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "closingCards": { "type": "integer" },
+        "lastBusinessDate": { "type": "string", "maxLength": 10 },
+        "lastReportId": { "type": "string", "maxLength": 128 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "denominationId", "denominationLabel", "closingCards", "lastBusinessDate", "lastReportId", "updatedByUid", "updatedAt"]
+    },
+    "AirtimeSale": {
+      "title": "AirtimeSale",
+      "description": "Airtime sales transaction snapshot retaining exact applied rate and idempotency key.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transactionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "businessDate": { "type": "string", "maxLength": 10 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "cardsSold": { "type": "integer" },
+        "appliedRate": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD", "ZiG"] },
+        "calculatedTotal": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "employeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "transactionId", "idempotencyKey", "reportId", "sessionId", "branchId", "businessDate", "shiftId", "denominationId", "denominationLabel", "cardsSold", "appliedRate", "currency", "calculatedTotal", "employeeUid", "employeeName", "createdAt"]
+    },
+    "AirtimeReconciliation": {
+      "title": "AirtimeReconciliation",
+      "description": "Normalized per-denomination airtime card stock and sales reconciliation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessDate": { "type": "string", "maxLength": 10 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "denominationLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "currency": { "type": "string", "enum": ["USD", "ZiG"] },
+        "openingCards": { "type": "integer" },
+        "cardsReceived": { "type": "integer" },
+        "totalAvailableCards": { "type": "integer" },
+        "cardsSold": { "type": "integer" },
+        "expectedClosingCards": { "type": "integer" },
+        "physicalClosingCards": { "type": "integer" },
+        "isCounted": { "type": "boolean" },
+        "variance": { "type": "integer" },
+        "varianceStatus": { "type": "string", "enum": ["BALANCED", "SHORTAGE", "EXCESS", "NOT_COUNTED"] },
+        "appliedRate": { "type": "number" },
+        "calculatedSales": { "type": "number" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "branchId", "businessDate", "shiftId", "denominationId", "denominationLabel", "currency", "openingCards", "cardsReceived", "totalAvailableCards", "cardsSold", "expectedClosingCards", "isCounted", "varianceStatus", "appliedRate", "calculatedSales", "updatedByUid", "updatedAt"]
+    },
+    "DailyReport": {
+      "title": "DailyReport",
+      "description": "Master daily stock and airtime reconciliation report for a branch, business date, and shift.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "businessDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "shiftId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shiftName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "leadEmployeeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "leadEmployeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "REOPENED"] },
+        "locked": { "type": "boolean" },
+        "carryForwardApplied": { "type": "boolean" },
+        "hasDiscrepancy": { "type": "boolean" },
+        "discrepancyExplanation": { "type": "string", "maxLength": 500 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "totalStockProducts": { "type": "integer" },
+        "stockBalancedCount": { "type": "integer" },
+        "stockShortageCount": { "type": "integer" },
+        "stockExcessCount": { "type": "integer" },
+        "stockNotCountedCount": { "type": "integer" },
+        "airtimeCardsSoldTotal": { "type": "integer" },
+        "airtimeSalesTotalsByCurrency": { "type": "object" },
+        "stockLines": { "type": "array" },
+        "airtimeLines": { "type": "array" },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "reopenedReason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "branchName", "businessDate", "shiftId", "shiftName", "sessionId", "leadEmployeeUid", "leadEmployeeName", "status", "locked", "carryForwardApplied", "hasDiscrepancy", "totalStockProducts", "stockBalancedCount", "stockShortageCount", "stockExcessCount", "stockNotCountedCount", "airtimeCardsSoldTotal", "airtimeSalesTotalsByCurrency", "stockLines", "airtimeLines", "createdAt", "updatedAt"]
+    },
+    "ApprovalRecord": {
+      "title": "ApprovalRecord",
+      "description": "Immutable approval, rejection, reopening, and adjustment audit records for daily reports.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessDate": { "type": "string", "maxLength": 10 },
+        "action": { "type": "string", "enum": ["SUBMITTED", "APPROVED", "REJECTED", "REOPENED", "ADJUSTMENT"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "previousStatus": { "type": "string", "maxLength": 32 },
+        "newStatus": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reportId", "branchId", "businessDate", "action", "actorUid", "actorName", "previousStatus", "newStatus", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable system audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["ADMIN", "EMPLOYEE"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "actorRole", "action", "entityType", "entityId", "details", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global DSASMS system settings including timezone and currency configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "companyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "defaultCurrency": { "type": "string", "enum": ["USD", "ZiG"] },
+        "allowCurrencyMixing": { "type": "boolean" },
+        "usdToZigRate": { "type": "number" },
+        "initialized": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyName", "timezone", "defaultCurrency", "allowCurrencyMixing", "initialized", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Authenticated user accounts and branch assignments."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin UID registry."
+    },
+    "/employee_invites/{emailId}": {
+      "schema": { "$ref": "#/entities/EmployeeInvite" },
+      "description": "Pre-provisioned employee records created by admins."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/RoleDefinition" },
+      "description": "System role definitions."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Company branches/shops."
+    },
+    "/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/Shift" },
+      "description": "Configured work shifts."
+    },
+    "/duty_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DutySession" },
+      "description": "Employee duty sessions."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Configured stock products."
+    },
+    "/stock_balances/{balanceId}": {
+      "schema": { "$ref": "#/entities/StockBalance" },
+      "description": "Latest approved closing stock balance per branch and product."
+    },
+    "/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Immutable stock movement ledger."
+    },
+    "/stock_counts/{countId}": {
+      "schema": { "$ref": "#/entities/StockCount" },
+      "description": "Physical closing stock count records."
+    },
+    "/stock_reconciliations/{reconId}": {
+      "schema": { "$ref": "#/entities/StockReconciliation" },
+      "description": "Normalized daily stock reconciliation lines."
+    },
+    "/airtime_denominations/{denomId}": {
+      "schema": { "$ref": "#/entities/AirtimeDenomination" },
+      "description": "Airtime denominations and admin-controlled rates."
+    },
+    "/airtime_rate_history/{historyId}": {
+      "schema": { "$ref": "#/entities/AirtimeRateHistory" },
+      "description": "Immutable airtime rate change history."
+    },
+    "/airtime_balances/{balanceId}": {
+      "schema": { "$ref": "#/entities/AirtimeBalance" },
+      "description": "Latest approved closing airtime card balance per branch and denomination."
+    },
+    "/airtime_sales/{saleId}": {
+      "schema": { "$ref": "#/entities/AirtimeSale" },
+      "description": "Individual airtime sales entries with rate snapshots."
+    },
+    "/airtime_reconciliations/{reconId}": {
+      "schema": { "$ref": "#/entities/AirtimeReconciliation" },
+      "description": "Normalized daily airtime reconciliation lines."
+    },
+    "/daily_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DailyReport" },
+      "description": "Daily reconciliation reports keyed by branch, businessDate, and shift."
+    },
+    "/approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/ApprovalRecord" },
+      "description": "Immutable approval and rejection history."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit trail."
+    },
+    "/system_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Global system configuration."
+    }
+  }
+}

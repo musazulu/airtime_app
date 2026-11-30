@@ -1,0 +1,803 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net - Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Security Helpers
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'jekezulu28@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isVerifiedUser() && userDocExists() && getUserData().status == 'ACTIVE';
+    }
+
+    function belongsToBranch(branchId) {
+      return isActiveUser() && getUserData().branchId == branchId && branchId.size() > 0;
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isNonNegInt(n) {
+      return n is int && n >= 0 && n <= 100000000;
+    }
+
+    function isCurrency(c) {
+      return c is string && (c == 'USD' || c == 'ZiG');
+    }
+
+    function isVarianceStatus(s) {
+      return s is string && (s == 'BALANCED' || s == 'SHORTAGE' || s == 'EXCESS' || s == 'NOT_COUNTED');
+    }
+
+    function approxEqual(a, b) {
+      return (a - b) <= 0.02 && (a - b) >= -0.02;
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'status', 'branchId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'role', 'status', 'branchId', 'branchName', 'defaultShiftId', 'phone', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && (data.role == 'ADMIN' || data.role == 'EMPLOYEE')
+        && (data.status == 'ACTIVE' || data.status == 'SUSPENDED' || data.status == 'PENDING')
+        && data.branchId is string && data.branchId.size() <= 128
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120))
+        && (!('defaultShiftId' in data) || (data.defaultShiftId is string && data.defaultShiftId.size() <= 128))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEmployeeInvite(data) {
+      return data.keys().hasAll(['email', 'fullName', 'role', 'branchId', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'fullName', 'role', 'branchId', 'branchName', 'defaultShiftId', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && (data.role == 'ADMIN' || data.role == 'EMPLOYEE')
+        && data.branchId is string && data.branchId.size() <= 128
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120))
+        && (!('defaultShiftId' in data) || (data.defaultShiftId is string && data.defaultShiftId.size() <= 128))
+        && (data.status == 'ACTIVE' || data.status == 'SUSPENDED')
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleDef(data) {
+      return data.keys().hasAll(['id', 'name', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'permissions', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 30))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'allowMultiEmployeePerShift', 'allowNegativeStockException', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'location', 'allowMultiEmployeePerShift', 'allowNegativeStockException', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('location' in data) || (data.location is string && data.location.size() <= 160))
+        && data.allowMultiEmployeePerShift is bool
+        && data.allowNegativeStockException is bool
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShift(data) {
+      return data.keys().hasAll(['id', 'name', 'startTime', 'endTime', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'startTime', 'endTime', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 16
+        && data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 16
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDutySession(data) {
+      return data.keys().hasAll(['id', 'sessionCode', 'employeeUid', 'employeeName', 'branchId', 'branchName', 'shiftId', 'shiftName', 'businessDate', 'status', 'reportId', 'startedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'sessionCode', 'employeeUid', 'employeeName', 'branchId', 'branchName', 'shiftId', 'shiftName', 'businessDate', 'status', 'reportId', 'startedAt', 'endedAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.sessionCode is string && data.sessionCode.size() >= 4 && data.sessionCode.size() <= 64
+        && isValidId(data.employeeUid)
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+        && isValidId(data.branchId)
+        && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 120
+        && isValidId(data.shiftId)
+        && data.shiftName is string && data.shiftName.size() >= 1 && data.shiftName.size() <= 80
+        && isValidDateStr(data.businessDate)
+        && (data.status == 'ACTIVE' || data.status == 'SUBMITTED' || data.status == 'CLOSED')
+        && isValidId(data.reportId)
+        && data.startedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'category', 'unit', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('category' in data) || (data.category is string && data.category.size() <= 64))
+        && (!('unit' in data) || (data.unit is string && data.unit.size() <= 32))
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockBalance(data) {
+      return data.keys().hasAll(['id', 'branchId', 'productId', 'productCode', 'closingStock', 'lastBusinessDate', 'lastReportId', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'branchId', 'productId', 'productCode', 'closingStock', 'lastBusinessDate', 'lastReportId', 'reason', 'updatedByUid', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && isValidId(data.productId)
+        && data.productCode is string && data.productCode.size() >= 1 && data.productCode.size() <= 40
+        && isNonNegInt(data.closingStock)
+        && isValidDateStr(data.lastBusinessDate)
+        && data.lastReportId is string && data.lastReportId.size() <= 128
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll(['id', 'branchId', 'productId', 'productCode', 'movementType', 'quantity', 'signedDelta', 'businessDate', 'employeeUid', 'employeeName', 'createdAt'])
+        && data.keys().hasOnly(['id', 'branchId', 'branchName', 'targetBranchId', 'productId', 'productCode', 'movementType', 'quantity', 'signedDelta', 'reference', 'reason', 'businessDate', 'reportId', 'sessionId', 'employeeUid', 'employeeName', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && isValidId(data.productId)
+        && data.productCode is string && data.productCode.size() >= 1 && data.productCode.size() <= 40
+        && (data.movementType in ['OPENING_BALANCE', 'RECEIVED', 'SOLD', 'TRANSFER_OUT', 'TRANSFER_IN', 'RETURN', 'ADJUSTMENT', 'PHYSICAL_COUNT', 'CARRY_FORWARD'])
+        && isNonNegInt(data.quantity)
+        && data.signedDelta is int && data.signedDelta >= -100000000 && data.signedDelta <= 100000000
+        && (!('reference' in data) || (data.reference is string && data.reference.size() <= 120))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
+        && isValidDateStr(data.businessDate)
+        && isValidId(data.employeeUid)
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStockCount(data) {
+      return data.keys().hasAll(['id', 'reportId', 'branchId', 'businessDate', 'shiftId', 'productId', 'productCode', 'isCounted', 'countedByUid', 'countedByName', 'countedAt'])
+        && data.keys().hasOnly(['id', 'reportId', 'branchId', 'businessDate', 'shiftId', 'productId', 'productCode', 'countedQuantity', 'isCounted', 'countedByUid', 'countedByName', 'countedAt'])
+        && isValidId(data.id)
+        && isValidId(data.reportId)
+        && isValidId(data.branchId)
+        && isValidDateStr(data.businessDate)
+        && isValidId(data.shiftId)
+        && isValidId(data.productId)
+        && data.productCode is string && data.productCode.size() >= 1 && data.productCode.size() <= 40
+        && data.isCounted is bool
+        && (!data.isCounted || ('countedQuantity' in data && isNonNegInt(data.countedQuantity)))
+        && isValidId(data.countedByUid)
+        && data.countedByName is string && data.countedByName.size() >= 1 && data.countedByName.size() <= 120
+        && data.countedAt is timestamp;
+    }
+
+    function isValidStockReconciliation(data) {
+      return data.keys().hasAll(['id', 'reportId', 'branchId', 'businessDate', 'shiftId', 'productId', 'productCode', 'openingStock', 'stockReceived', 'totalAvailable', 'totalSales', 'expectedClosing', 'isCounted', 'varianceStatus', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'reportId', 'branchId', 'businessDate', 'shiftId', 'productId', 'productCode', 'openingStock', 'openingSource', 'stockReceived', 'totalAvailable', 'totalSales', 'expectedClosing', 'actualStock', 'isCounted', 'variance', 'varianceStatus', 'exceptionAuthorized', 'updatedByUid', 'updatedByName', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.reportId)
+        && isValidId(data.branchId)
+        && isValidDateStr(data.businessDate)
+        && isValidId(data.shiftId)
+        && isValidId(data.productId)
+        && data.productCode is string && data.productCode.size() >= 1 && data.productCode.size() <= 40
+        && isNonNegInt(data.openingStock)
+        && isNonNegInt(data.stockReceived)
+        && data.totalAvailable == data.openingStock + data.stockReceived
+        && isNonNegInt(data.totalSales)
+        && data.expectedClosing == data.totalAvailable - data.totalSales
+        && data.isCounted is bool
+        && isVarianceStatus(data.varianceStatus)
+        && (!data.isCounted || ('actualStock' in data && isNonNegInt(data.actualStock) && 'variance' in data && data.variance == data.actualStock - data.expectedClosing))
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAirtimeDenomination(data) {
+      return data.keys().hasAll(['id', 'label', 'faceValue', 'currency', 'currentRate', 'effectiveDate', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'label', 'faceValue', 'currency', 'currentRate', 'effectiveDate', 'active', 'sortOrder', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 64
+        && data.faceValue is number && data.faceValue > 0 && data.faceValue <= 100000
+        && isCurrency(data.currency)
+        && data.currentRate is number && data.currentRate > 0 && data.currentRate <= 10000000
+        && isValidDateStr(data.effectiveDate)
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAirtimeRateHistory(data) {
+      return data.keys().hasAll(['id', 'denominationId', 'denominationLabel', 'rate', 'currency', 'effectiveDate', 'changedByUid', 'changedByName', 'reason', 'changedAt'])
+        && data.keys().hasOnly(['id', 'denominationId', 'denominationLabel', 'rate', 'currency', 'effectiveDate', 'changedByUid', 'changedByName', 'reason', 'changedAt'])
+        && isValidId(data.id)
+        && isValidId(data.denominationId)
+        && data.denominationLabel is string && data.denominationLabel.size() >= 1 && data.denominationLabel.size() <= 64
+        && data.rate is number && data.rate > 0 && data.rate <= 10000000
+        && isCurrency(data.currency)
+        && isValidDateStr(data.effectiveDate)
+        && isValidId(data.changedByUid)
+        && data.changedByName is string && data.changedByName.size() >= 1 && data.changedByName.size() <= 120
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.changedAt is timestamp;
+    }
+
+    function isValidAirtimeBalance(data) {
+      return data.keys().hasAll(['id', 'branchId', 'denominationId', 'denominationLabel', 'closingCards', 'lastBusinessDate', 'lastReportId', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'branchId', 'denominationId', 'denominationLabel', 'closingCards', 'lastBusinessDate', 'lastReportId', 'reason', 'updatedByUid', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && isValidId(data.denominationId)
+        && data.denominationLabel is string && data.denominationLabel.size() >= 1 && data.denominationLabel.size() <= 64
+        && isNonNegInt(data.closingCards)
+        && isValidDateStr(data.lastBusinessDate)
+        && data.lastReportId is string && data.lastReportId.size() <= 128
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAirtimeSale(data) {
+      return data.keys().hasAll(['id', 'transactionId', 'idempotencyKey', 'reportId', 'sessionId', 'branchId', 'businessDate', 'shiftId', 'denominationId', 'denominationLabel', 'cardsSold', 'appliedRate', 'currency', 'calculatedTotal', 'employeeUid', 'employeeName', 'createdAt'])
+        && data.keys().hasOnly(['id', 'transactionId', 'idempotencyKey', 'reportId', 'sessionId', 'branchId', 'branchName', 'businessDate', 'shiftId', 'denominationId', 'denominationLabel', 'cardsSold', 'appliedRate', 'currency', 'calculatedTotal', 'reference', 'correctionOfSaleId', 'correctionReason', 'employeeUid', 'employeeName', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.transactionId)
+        && isValidId(data.idempotencyKey)
+        && isValidId(data.reportId)
+        && isValidId(data.sessionId)
+        && isValidId(data.branchId)
+        && isValidDateStr(data.businessDate)
+        && isValidId(data.shiftId)
+        && isValidId(data.denominationId)
+        && data.denominationLabel is string && data.denominationLabel.size() >= 1 && data.denominationLabel.size() <= 64
+        && isNonNegInt(data.cardsSold)
+        && data.appliedRate is number && data.appliedRate > 0
+        && isCurrency(data.currency)
+        && data.calculatedTotal is number && data.calculatedTotal >= 0
+        && approxEqual(data.calculatedTotal, data.cardsSold * data.appliedRate)
+        && isValidId(data.employeeUid)
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAirtimeReconciliation(data) {
+      return data.keys().hasAll(['id', 'reportId', 'branchId', 'businessDate', 'shiftId', 'denominationId', 'denominationLabel', 'currency', 'openingCards', 'cardsReceived', 'totalAvailableCards', 'cardsSold', 'expectedClosingCards', 'isCounted', 'varianceStatus', 'appliedRate', 'calculatedSales', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'reportId', 'branchId', 'businessDate', 'shiftId', 'denominationId', 'denominationLabel', 'currency', 'openingCards', 'openingSource', 'cardsReceived', 'totalAvailableCards', 'cardsSold', 'expectedClosingCards', 'physicalClosingCards', 'isCounted', 'variance', 'varianceStatus', 'appliedRate', 'calculatedSales', 'updatedByUid', 'updatedByName', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.reportId)
+        && isValidId(data.branchId)
+        && isValidDateStr(data.businessDate)
+        && isValidId(data.shiftId)
+        && isValidId(data.denominationId)
+        && data.denominationLabel is string && data.denominationLabel.size() >= 1 && data.denominationLabel.size() <= 64
+        && isCurrency(data.currency)
+        && isNonNegInt(data.openingCards)
+        && isNonNegInt(data.cardsReceived)
+        && data.totalAvailableCards == data.openingCards + data.cardsReceived
+        && isNonNegInt(data.cardsSold)
+        && data.expectedClosingCards == data.totalAvailableCards - data.cardsSold
+        && data.isCounted is bool
+        && isVarianceStatus(data.varianceStatus)
+        && (!data.isCounted || ('physicalClosingCards' in data && isNonNegInt(data.physicalClosingCards) && 'variance' in data && data.variance == data.physicalClosingCards - data.expectedClosingCards))
+        && data.appliedRate is number && data.appliedRate > 0
+        && data.calculatedSales is number && data.calculatedSales >= 0
+        && approxEqual(data.calculatedSales, data.cardsSold * data.appliedRate)
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyReport(data) {
+      return data.keys().hasAll(['id', 'branchId', 'branchName', 'businessDate', 'shiftId', 'shiftName', 'sessionId', 'leadEmployeeUid', 'leadEmployeeName', 'contributorUids', 'status', 'locked', 'carryForwardApplied', 'hasDiscrepancy', 'totalStockProducts', 'stockBalancedCount', 'stockShortageCount', 'stockExcessCount', 'stockNotCountedCount', 'airtimeCardsSoldTotal', 'airtimeSalesTotalsByCurrency', 'stockLines', 'airtimeLines', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'branchId', 'branchName', 'businessDate', 'shiftId', 'shiftName', 'sessionId', 'leadEmployeeUid', 'leadEmployeeName', 'contributorUids', 'status', 'locked', 'carryForwardApplied', 'hasDiscrepancy', 'discrepancyExplanation', 'idempotencyKey', 'totalStockProducts', 'stockBalancedCount', 'stockShortageCount', 'stockExcessCount', 'stockNotCountedCount', 'airtimeCardsSoldTotal', 'airtimeSalesTotalsByCurrency', 'stockLines', 'airtimeLines', 'submittedAt', 'submittedByUid', 'submittedByName', 'approvedAt', 'approvedByUid', 'approvedByName', 'rejectedAt', 'rejectedByUid', 'rejectedByName', 'rejectionReason', 'reopenedAt', 'reopenedByUid', 'reopenedReason', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 120
+        && isValidDateStr(data.businessDate)
+        && isValidId(data.shiftId)
+        && data.shiftName is string && data.shiftName.size() >= 1 && data.shiftName.size() <= 80
+        && isValidId(data.sessionId)
+        && isValidId(data.leadEmployeeUid)
+        && data.leadEmployeeName is string && data.leadEmployeeName.size() >= 1 && data.leadEmployeeName.size() <= 120
+        && data.contributorUids is list && data.contributorUids.size() >= 1 && data.contributorUids.size() <= 20 && data.contributorUids[0] is string
+        && (data.status in ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'REOPENED'])
+        && data.locked is bool
+        && data.carryForwardApplied is bool
+        && data.hasDiscrepancy is bool
+        && (!('discrepancyExplanation' in data) || (data.discrepancyExplanation is string && data.discrepancyExplanation.size() <= 500))
+        && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
+        && isNonNegInt(data.totalStockProducts)
+        && isNonNegInt(data.stockBalancedCount)
+        && isNonNegInt(data.stockShortageCount)
+        && isNonNegInt(data.stockExcessCount)
+        && isNonNegInt(data.stockNotCountedCount)
+        && isNonNegInt(data.airtimeCardsSoldTotal)
+        && data.airtimeSalesTotalsByCurrency is map
+        && data.stockLines is list && data.stockLines.size() <= 50
+        && data.airtimeLines is list && data.airtimeLines.size() <= 30
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
+        && (!('reopenedReason' in data) || (data.reopenedReason is string && data.reopenedReason.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApprovalRecord(data) {
+      return data.keys().hasAll(['id', 'reportId', 'branchId', 'businessDate', 'action', 'actorUid', 'actorName', 'previousStatus', 'newStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'reportId', 'branchId', 'businessDate', 'action', 'actorUid', 'actorName', 'previousStatus', 'newStatus', 'reason', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.reportId)
+        && isValidId(data.branchId)
+        && isValidDateStr(data.businessDate)
+        && (data.action in ['SUBMITTED', 'APPROVED', 'REJECTED', 'REOPENED', 'ADJUSTMENT'])
+        && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.previousStatus is string && data.previousStatus.size() <= 32
+        && data.newStatus is string && data.newStatus.size() <= 32
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'branchId', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && (data.actorRole == 'ADMIN' || data.actorRole == 'EMPLOYEE')
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128))
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['id', 'companyName', 'timezone', 'defaultCurrency', 'allowCurrencyMixing', 'initialized', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'companyName', 'timezone', 'defaultCurrency', 'allowCurrencyMixing', 'usdToZigRate', 'initialized', 'updatedByUid', 'updatedAt'])
+        && isValidId(data.id)
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && isCurrency(data.defaultCurrency)
+        && data.allowCurrencyMixing is bool
+        && (!('usdToZigRate' in data) || (data.usdToZigRate is number && data.usdToZigRate > 0))
+        && data.initialized is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isValidAdminMarker(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (isBootstrappedAdmin() && request.auth.uid == adminId && incoming().grantedBy == request.auth.uid)
+        );
+      allow update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && (
+              (isBootstrappedAdmin() && incoming().role == 'ADMIN' && incoming().status == 'ACTIVE') ||
+              (
+                exists(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower()))
+                && incoming().role == get(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())).data.role
+                && incoming().status == get(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())).data.status
+                && incoming().branchId == get(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower())).data.branchId
+              ) ||
+              (
+                !exists(/databases/$(database)/documents/employee_invites/$(request.auth.token.email.lower()))
+                && incoming().role == 'EMPLOYEE'
+                && incoming().status == 'PENDING'
+                && incoming().branchId == ''
+              )
+            )
+          )
+        );
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().branchId == existing().branchId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /employee_invites/{emailId} {
+      allow get: if isVerifiedUser() && (isAdmin() || request.auth.token.email.lower() == emailId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidEmployeeInvite(incoming()) && incoming().createdBy == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidEmployeeInvite(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /roles/{roleId} {
+      allow get: if isValidId(roleId) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(roleId) && isAdmin() && isValidRoleDef(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && (isAdmin() || (isVerifiedUser() && (resource == null || existing().active == true)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.active == true);
+      allow create: if isValidId(branchId) && isAdmin() && isValidBranch(incoming()) && incoming().id == branchId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(branchId) && isAdmin() && isValidBranch(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /shifts/{shiftId} {
+      allow get: if isValidId(shiftId) && (isAdmin() || (isVerifiedUser() && (resource == null || existing().active == true)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.active == true);
+      allow create: if isValidId(shiftId) && isAdmin() && isValidShift(incoming()) && incoming().id == shiftId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(shiftId) && isAdmin() && isValidShift(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (isAdmin() || (isVerifiedUser() && (resource == null || existing().active == true)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.active == true);
+      allow create: if isValidId(productId) && isAdmin() && isValidProduct(incoming()) && incoming().id == productId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isAdmin() && isValidProduct(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /airtime_denominations/{denomId} {
+      allow get: if isValidId(denomId) && (isAdmin() || (isVerifiedUser() && (resource == null || existing().active == true)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.active == true);
+      allow create: if isValidId(denomId) && isAdmin() && isValidAirtimeDenomination(incoming()) && incoming().id == denomId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(denomId) && isAdmin() && isValidAirtimeDenomination(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /airtime_rate_history/{historyId} {
+      allow get: if isValidId(historyId) && isVerifiedUser();
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.rate > 0);
+      allow create: if isValidId(historyId) && isAdmin() && isValidAirtimeRateHistory(incoming()) && incoming().id == historyId && incoming().changedByUid == request.auth.uid && incoming().changedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /stock_balances/{balanceId} {
+      allow get: if isValidId(balanceId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin();
+      allow create: if isValidId(balanceId) && isAdmin() && isValidStockBalance(incoming()) && incoming().id == balanceId && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow update: if isValidId(balanceId) && isAdmin() && isValidStockBalance(incoming()) && incoming().id == existing().id && incoming().branchId == existing().branchId && incoming().productId == existing().productId && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /airtime_balances/{balanceId} {
+      allow get: if isValidId(balanceId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin();
+      allow create: if isValidId(balanceId) && isAdmin() && isValidAirtimeBalance(incoming()) && incoming().id == balanceId && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow update: if isValidId(balanceId) && isAdmin() && isValidAirtimeBalance(incoming()) && incoming().id == existing().id && incoming().branchId == existing().branchId && incoming().denominationId == existing().denominationId && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /duty_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.employeeUid == request.auth.uid);
+      allow create: if isValidId(sessionId)
+        && isValidDutySession(incoming())
+        && incoming().id == sessionId
+        && incoming().employeeUid == request.auth.uid
+        && incoming().startedAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || belongsToBranch(incoming().branchId));
+      allow update: if isValidId(sessionId)
+        && isValidDutySession(incoming())
+        && incoming().id == existing().id
+        && incoming().employeeUid == existing().employeeUid
+        && incoming().branchId == existing().branchId
+        && incoming().startedAt == existing().startedAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (belongsToBranch(existing().branchId) && existing().employeeUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedAt', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /daily_reports/{reportId} {
+      allow get: if isValidId(reportId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && (resource.data.leadEmployeeUid == request.auth.uid || request.auth.uid in resource.data.contributorUids));
+      allow create: if isValidId(reportId)
+        && isValidDailyReport(incoming())
+        && incoming().id == reportId
+        && incoming().leadEmployeeUid == request.auth.uid
+        && incoming().status == 'DRAFT'
+        && incoming().locked == false
+        && incoming().carryForwardApplied == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (isAdmin() || belongsToBranch(incoming().branchId));
+      allow update: if isValidId(reportId)
+        && isValidDailyReport(incoming())
+        && incoming().id == existing().id
+        && incoming().branchId == existing().branchId
+        && incoming().businessDate == existing().businessDate
+        && incoming().shiftId == existing().shiftId
+        && incoming().leadEmployeeUid == existing().leadEmployeeUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            belongsToBranch(existing().branchId)
+            && existing().locked == false
+            && existing().status in ['DRAFT', 'REJECTED', 'REOPENED']
+            && (
+              existing().leadEmployeeUid == request.auth.uid ||
+              get(/databases/$(database)/documents/branches/$(existing().branchId)).data.allowMultiEmployeePerShift == true
+            )
+            && incoming().carryForwardApplied == existing().carryForwardApplied
+            && incoming().locked == false
+            && (
+              (
+                incoming().status == existing().status
+                && incoming().diff(existing()).affectedKeys().hasOnly(['stockLines', 'airtimeLines', 'totalStockProducts', 'stockBalancedCount', 'stockShortageCount', 'stockExcessCount', 'stockNotCountedCount', 'airtimeCardsSoldTotal', 'airtimeSalesTotalsByCurrency', 'hasDiscrepancy', 'discrepancyExplanation', 'contributorUids', 'updatedAt'])
+              ) ||
+              (
+                incoming().status == 'SUBMITTED'
+                && incoming().submittedByUid == request.auth.uid
+                && incoming().submittedAt == request.time
+                && incoming().stockNotCountedCount == 0
+                && (!incoming().hasDiscrepancy || ('discrepancyExplanation' in incoming() && incoming().discrepancyExplanation.size() >= 5))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stockLines', 'airtimeLines', 'totalStockProducts', 'stockBalancedCount', 'stockShortageCount', 'stockExcessCount', 'stockNotCountedCount', 'airtimeCardsSoldTotal', 'airtimeSalesTotalsByCurrency', 'hasDiscrepancy', 'discrepancyExplanation', 'idempotencyKey', 'submittedAt', 'submittedByUid', 'submittedByName', 'contributorUids', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /stock_reconciliations/{reconId} {
+      allow get: if isValidId(reconId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.updatedByUid == request.auth.uid);
+      allow create: if isValidId(reconId)
+        && isValidStockReconciliation(incoming())
+        && incoming().id == reconId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (exists(/databases/$(database)/documents/daily_reports/$(incoming().reportId)) || existsAfter(/databases/$(database)/documents/daily_reports/$(incoming().reportId)))
+        && (
+          incoming().totalSales <= incoming().totalAvailable ||
+          (incoming().exceptionAuthorized == true && get(/databases/$(database)/documents/branches/$(incoming().branchId)).data.allowNegativeStockException == true)
+        )
+        && (isAdmin() || belongsToBranch(incoming().branchId));
+      allow update: if isValidId(reconId)
+        && isValidStockReconciliation(incoming())
+        && incoming().id == existing().id
+        && incoming().reportId == existing().reportId
+        && incoming().branchId == existing().branchId
+        && incoming().productId == existing().productId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          incoming().totalSales <= incoming().totalAvailable ||
+          (incoming().exceptionAuthorized == true && get(/databases/$(database)/documents/branches/$(existing().branchId)).data.allowNegativeStockException == true)
+        )
+        && (
+          isAdmin() ||
+          (
+            belongsToBranch(existing().branchId)
+            && get(/databases/$(database)/documents/daily_reports/$(existing().reportId)).data.locked == false
+            && get(/databases/$(database)/documents/daily_reports/$(existing().reportId)).data.status in ['DRAFT', 'REJECTED', 'REOPENED']
+            && incoming().openingStock == existing().openingStock
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stockReceived', 'totalAvailable', 'totalSales', 'expectedClosing', 'actualStock', 'isCounted', 'variance', 'varianceStatus', 'exceptionAuthorized', 'updatedByUid', 'updatedByName', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /stock_counts/{countId} {
+      allow get: if isValidId(countId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.countedByUid == request.auth.uid);
+      allow create: if isValidId(countId)
+        && isValidStockCount(incoming())
+        && incoming().id == countId
+        && incoming().countedByUid == request.auth.uid
+        && incoming().countedAt == request.time
+        && (isAdmin() || belongsToBranch(incoming().branchId));
+      allow update: if isValidId(countId)
+        && isValidStockCount(incoming())
+        && incoming().id == existing().id
+        && incoming().countedByUid == request.auth.uid
+        && incoming().countedAt == request.time
+        && (isAdmin() || (belongsToBranch(existing().branchId) && incoming().diff(existing()).affectedKeys().hasOnly(['countedQuantity', 'isCounted', 'countedByUid', 'countedByName', 'countedAt'])));
+      allow delete: if false;
+    }
+
+    match /stock_movements/{movementId} {
+      allow get: if isValidId(movementId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.employeeUid == request.auth.uid);
+      allow create: if isValidId(movementId)
+        && isValidStockMovement(incoming())
+        && incoming().id == movementId
+        && incoming().employeeUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || belongsToBranch(incoming().branchId));
+      allow update, delete: if false;
+    }
+
+    match /airtime_sales/{saleId} {
+      allow get: if isValidId(saleId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.employeeUid == request.auth.uid);
+      allow create: if isValidId(saleId)
+        && isValidAirtimeSale(incoming())
+        && incoming().id == saleId
+        && incoming().employeeUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/airtime_denominations/$(incoming().denominationId))
+        && incoming().appliedRate == get(/databases/$(database)/documents/airtime_denominations/$(incoming().denominationId)).data.currentRate
+        && (isAdmin() || belongsToBranch(incoming().branchId));
+      allow update, delete: if false;
+    }
+
+    match /airtime_reconciliations/{reconId} {
+      allow get: if isValidId(reconId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.updatedByUid == request.auth.uid);
+      allow create: if isValidId(reconId)
+        && isValidAirtimeReconciliation(incoming())
+        && incoming().id == reconId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (exists(/databases/$(database)/documents/daily_reports/$(incoming().reportId)) || existsAfter(/databases/$(database)/documents/daily_reports/$(incoming().reportId)))
+        && exists(/databases/$(database)/documents/airtime_denominations/$(incoming().denominationId))
+        && incoming().appliedRate == get(/databases/$(database)/documents/airtime_denominations/$(incoming().denominationId)).data.currentRate
+        && incoming().cardsSold <= incoming().totalAvailableCards
+        && (isAdmin() || belongsToBranch(incoming().branchId));
+      allow update: if isValidId(reconId)
+        && isValidAirtimeReconciliation(incoming())
+        && incoming().id == existing().id
+        && incoming().reportId == existing().reportId
+        && incoming().branchId == existing().branchId
+        && incoming().denominationId == existing().denominationId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().cardsSold <= incoming().totalAvailableCards
+        && (
+          isAdmin() ||
+          (
+            belongsToBranch(existing().branchId)
+            && get(/databases/$(database)/documents/daily_reports/$(existing().reportId)).data.locked == false
+            && get(/databases/$(database)/documents/daily_reports/$(existing().reportId)).data.status in ['DRAFT', 'REJECTED', 'REOPENED']
+            && incoming().openingCards == existing().openingCards
+            && incoming().appliedRate == get(/databases/$(database)/documents/airtime_denominations/$(existing().denominationId)).data.currentRate
+            && incoming().diff(existing()).affectedKeys().hasOnly(['cardsReceived', 'totalAvailableCards', 'cardsSold', 'expectedClosingCards', 'physicalClosingCards', 'isCounted', 'variance', 'varianceStatus', 'appliedRate', 'calculatedSales', 'updatedByUid', 'updatedByName', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /approvals/{approvalId} {
+      allow get: if isValidId(approvalId) && (isAdmin() || (resource == null && isActiveUser()) || (resource != null && belongsToBranch(existing().branchId)));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.actorUid == request.auth.uid);
+      allow create: if isValidId(approvalId)
+        && isValidApprovalRecord(incoming())
+        && incoming().id == approvalId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || (belongsToBranch(incoming().branchId) && incoming().action == 'SUBMITTED'));
+      allow update, delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || (isActiveUser() && incoming().actorRole == 'EMPLOYEE'));
+      allow update, delete: if false;
+    }
+
+    match /system_settings/{settingId} {
+      allow get: if isValidId(settingId) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId) && isAdmin() && isValidSystemSettings(incoming()) && incoming().id == settingId && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAdmin() && isValidSystemSettings(incoming()) && incoming().id == existing().id && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
